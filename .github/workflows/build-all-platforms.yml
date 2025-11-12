@@ -79,25 +79,14 @@ jobs:
     - name: Build Android Libraries
       run: |
         cd build
-        export ANDROID_SDK=$ANDROID_HOME
-        export ANDROID_NDK=$ANDROID_NDK_HOME
-
-        # Create compile script
-        cat > compile_android_ci.sh << 'EOF'
-        #!/bin/bash
-        set -e
-
-        for /f %%a in ('dir /a:d /b $ANDROID_SDK/cmake/') do set cmake_version=%%a
-        CMAKE_BIN=$ANDROID_SDK/cmake/*/bin/cmake
-        NINJA_BIN=$ANDROID_SDK/cmake/*/bin/ninja
 
         # Build ARMv7
         mkdir -p build_v7a
-        $CMAKE_BIN -H. -Bbuild_v7a -G Ninja \
+        cmake -H. -Bbuild_v7a -G Ninja \
           -DANDROID_ABI=armeabi-v7a \
-          -DANDROID_NDK=$ANDROID_NDK \
+          -DANDROID_NDK=$ANDROID_NDK_HOME \
           -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
           -DANDROID_PLATFORM=android-21 \
           -DCMAKE_CXX_FLAGS="-std=c++17 -fexceptions"
 
@@ -108,11 +97,11 @@ jobs:
 
         # Build x86
         mkdir -p build_android_x86
-        $CMAKE_BIN -H. -Bbuild_android_x86 -G Ninja \
+        cmake -H. -Bbuild_android_x86 -G Ninja \
           -DANDROID_ABI=x86 \
-          -DANDROID_NDK=$ANDROID_NDK \
+          -DANDROID_NDK=$ANDROID_NDK_HOME \
           -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
           -DANDROID_PLATFORM=android-21 \
           -DCMAKE_CXX_FLAGS="-std=c++17 -fexceptions"
 
@@ -122,10 +111,6 @@ jobs:
         cp build_android_x86/libxlua.so plugin_lua53/Plugins/Android/Libs/x86/
 
         echo "Android build complete!"
-        EOF
-
-        chmod +x compile_android_ci.sh
-        ./compile_android_ci.sh
 
     - name: Verify build outputs
       run: |
