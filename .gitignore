@@ -48,6 +48,9 @@ desktop.ini
 *.bak
 *.old
 
+# Claude Code configuration
+.claude/
+
 # But keep these important files
 !build/*.bat
 !build/*.sh
