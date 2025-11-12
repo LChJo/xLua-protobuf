@@ -1,0 +1,81 @@
+name: Build xLua iOS
+
+on:
+  push:
+    branches: [ main, master, develop ]
+    paths:
+      - 'build/**'
+      - '.github/workflows/build-ios.yml'
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch: # 允许手动触发
+
+jobs:
+  build-ios:
+    name: Build iOS Library
+    runs-on: macos-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Xcode
+      uses: maxim-lobanov/setup-xcode@v1
+      with:
+        xcode-version: latest-stable
+
+    - name: Install CMake
+      run: |
+        brew install cmake ninja
+        cmake --version
+
+    - name: Build iOS Release and Debug
+      run: |
+        cd build
+        chmod +x make_ios_lua53.sh
+        ./make_ios_lua53.sh
+
+    - name: Verify build outputs
+      run: |
+        echo "=== Checking iOS build outputs ==="
+        ls -lh build/plugin_lua53/Plugins/iOS/release/
+        ls -lh build/plugin_lua53/Plugins/iOS/debug/
+
+        echo "=== libxlua.a info (Release) ==="
+        file build/plugin_lua53/Plugins/iOS/release/libxlua.a
+        lipo -info build/plugin_lua53/Plugins/iOS/release/libxlua.a
+
+        echo "=== libxlua_debug.a info (Debug) ==="
+        file build/plugin_lua53/Plugins/iOS/debug/libxlua_debug.a
+        lipo -info build/plugin_lua53/Plugins/iOS/debug/libxlua_debug.a
+
+    - name: Upload iOS Release Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-ios-release
+        path: build/plugin_lua53/Plugins/iOS/release/libxlua.a
+        retention-days: 30
+
+    - name: Upload iOS Debug Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-ios-debug
+        path: build/plugin_lua53/Plugins/iOS/debug/libxlua_debug.a
+        retention-days: 30
+
+    - name: Create Release Package
+      if: startsWith(github.ref, 'refs/tags/')
+      run: |
+        cd build/plugin_lua53/Plugins/iOS
+        zip -r xlua-ios-libraries.zip release/ debug/
+        mv xlua-ios-libraries.zip ../../../
+
+    - name: Upload Release Package
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-ios-package
+        path: build/xlua-ios-libraries.zip
+        retention-days: 90

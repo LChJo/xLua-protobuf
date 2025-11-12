@@ -1,0 +1,261 @@
+name: Build xLua All Platforms
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+  release:
+    types: [created]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup MSVC
+      uses: microsoft/setup-msbuild@v2
+
+    - name: Setup CMake
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '3.25.x'
+
+    - name: Build Windows x64
+      run: |
+        cd build
+        ./make_win64_lua53.bat
+      shell: cmd
+
+    - name: Verify build output
+      run: |
+        dir build\plugin_lua53\Plugins\x86_64\
+        echo "=== xlua.dll info ==="
+        powershell -Command "Get-Item build\plugin_lua53\Plugins\x86_64\xlua.dll | Select-Object Name, Length, LastWriteTime"
+
+    - name: Upload Windows Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-windows-x64
+        path: build/plugin_lua53/Plugins/x86_64/xlua.dll
+        retention-days: 30
+
+
+  build-android:
+    name: Build Android (ARMv7 + x86)
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Setup Android NDK
+      uses: nttld/setup-ndk@v1
+      with:
+        ndk-version: r25c
+        add-to-path: true
+
+    - name: Install CMake and Ninja
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build
+        cmake --version
+
+    - name: Build Android Libraries
+      run: |
+        cd build
+        export ANDROID_SDK=$ANDROID_HOME
+        export ANDROID_NDK=$ANDROID_NDK_HOME
+
+        # Create compile script
+        cat > compile_android_ci.sh << 'EOF'
+        #!/bin/bash
+        set -e
+
+        for /f %%a in ('dir /a:d /b $ANDROID_SDK/cmake/') do set cmake_version=%%a
+        CMAKE_BIN=$ANDROID_SDK/cmake/*/bin/cmake
+        NINJA_BIN=$ANDROID_SDK/cmake/*/bin/ninja
+
+        # Build ARMv7
+        mkdir -p build_v7a
+        $CMAKE_BIN -H. -Bbuild_v7a -G Ninja \
+          -DANDROID_ABI=armeabi-v7a \
+          -DANDROID_NDK=$ANDROID_NDK \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+          -DANDROID_PLATFORM=android-21 \
+          -DCMAKE_CXX_FLAGS="-std=c++17 -fexceptions"
+
+        cmake --build build_v7a
+
+        mkdir -p plugin_lua53/Plugins/Android/Libs/armeabi-v7a
+        cp build_v7a/libxlua.so plugin_lua53/Plugins/Android/Libs/armeabi-v7a/
+
+        # Build x86
+        mkdir -p build_android_x86
+        $CMAKE_BIN -H. -Bbuild_android_x86 -G Ninja \
+          -DANDROID_ABI=x86 \
+          -DANDROID_NDK=$ANDROID_NDK \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+          -DANDROID_PLATFORM=android-21 \
+          -DCMAKE_CXX_FLAGS="-std=c++17 -fexceptions"
+
+        cmake --build build_android_x86
+
+        mkdir -p plugin_lua53/Plugins/Android/Libs/x86
+        cp build_android_x86/libxlua.so plugin_lua53/Plugins/Android/Libs/x86/
+
+        echo "Android build complete!"
+        EOF
+
+        chmod +x compile_android_ci.sh
+        ./compile_android_ci.sh
+
+    - name: Verify build outputs
+      run: |
+        echo "=== ARMv7 library ==="
+        ls -lh build/plugin_lua53/Plugins/Android/Libs/armeabi-v7a/
+        file build/plugin_lua53/Plugins/Android/Libs/armeabi-v7a/libxlua.so
+
+        echo "=== x86 library ==="
+        ls -lh build/plugin_lua53/Plugins/Android/Libs/x86/
+        file build/plugin_lua53/Plugins/Android/Libs/x86/libxlua.so
+
+    - name: Upload Android ARMv7 Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-android-armv7
+        path: build/plugin_lua53/Plugins/Android/Libs/armeabi-v7a/libxlua.so
+        retention-days: 30
+
+    - name: Upload Android x86 Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-android-x86
+        path: build/plugin_lua53/Plugins/Android/Libs/x86/libxlua.so
+        retention-days: 30
+
+
+  build-ios:
+    name: Build iOS (Release + Debug)
+    runs-on: macos-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Xcode
+      uses: maxim-lobanov/setup-xcode@v1
+      with:
+        xcode-version: latest-stable
+
+    - name: Install Dependencies
+      run: |
+        brew install cmake ninja
+        cmake --version
+        xcodebuild -version
+
+    - name: Build iOS Libraries
+      run: |
+        cd build
+        chmod +x make_ios_lua53.sh
+        ./make_ios_lua53.sh
+
+    - name: Verify build outputs
+      run: |
+        echo "=== Release library ==="
+        ls -lh build/plugin_lua53/Plugins/iOS/release/
+        file build/plugin_lua53/Plugins/iOS/release/libxlua.a
+        lipo -info build/plugin_lua53/Plugins/iOS/release/libxlua.a
+
+        echo "=== Debug library ==="
+        ls -lh build/plugin_lua53/Plugins/iOS/debug/
+        file build/plugin_lua53/Plugins/iOS/debug/libxlua_debug.a
+        lipo -info build/plugin_lua53/Plugins/iOS/debug/libxlua_debug.a
+
+    - name: Upload iOS Release Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-ios-release
+        path: build/plugin_lua53/Plugins/iOS/release/libxlua.a
+        retention-days: 30
+
+    - name: Upload iOS Debug Library
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-ios-debug
+        path: build/plugin_lua53/Plugins/iOS/debug/libxlua_debug.a
+        retention-days: 30
+
+
+  create-release-package:
+    name: Create Release Package
+    needs: [build-windows, build-android, build-ios]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
+
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+
+    - name: Create release package
+      run: |
+        mkdir -p xlua-release/Plugins/x86_64
+        mkdir -p xlua-release/Plugins/Android/Libs/armeabi-v7a
+        mkdir -p xlua-release/Plugins/Android/Libs/x86
+        mkdir -p xlua-release/Plugins/iOS/release
+        mkdir -p xlua-release/Plugins/iOS/debug
+
+        # Copy Windows
+        cp artifacts/xlua-windows-x64/xlua.dll xlua-release/Plugins/x86_64/
+
+        # Copy Android
+        cp artifacts/xlua-android-armv7/libxlua.so xlua-release/Plugins/Android/Libs/armeabi-v7a/
+        cp artifacts/xlua-android-x86/libxlua.so xlua-release/Plugins/Android/Libs/x86/
+
+        # Copy iOS
+        cp artifacts/xlua-ios-release/libxlua.a xlua-release/Plugins/iOS/release/
+        cp artifacts/xlua-ios-debug/libxlua_debug.a xlua-release/Plugins/iOS/debug/
+
+        # Create archive
+        cd xlua-release
+        zip -r ../xlua-all-platforms.zip .
+        cd ..
+
+        echo "=== Release package contents ==="
+        unzip -l xlua-all-platforms.zip
+
+    - name: Upload Release Package
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlua-all-platforms
+        path: xlua-all-platforms.zip
+        retention-days: 90
+
+    - name: Upload to GitHub Release
+      if: github.event_name == 'release'
+      uses: softprops/action-gh-release@v1
+      with:
+        files: xlua-all-platforms.zip
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
